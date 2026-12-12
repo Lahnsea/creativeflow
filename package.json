@@ -1,0 +1,20 @@
+{
+  "name": "creativeflow",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "bun --filter api dev",
+    "dev:web": "bun --filter web dev",
+    "build:web": "bun --filter web build",
+    "check:web": "bun --filter web check",
+    "db:generate": "bun --filter @creativeflow/database db:generate",
+    "db:migrate": "bun --filter @creativeflow/database db:migrate",
+    "db:push": "bun --filter @creativeflow/database db:push"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}
