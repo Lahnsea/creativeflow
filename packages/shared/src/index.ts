@@ -1,4 +1,4 @@
-export const ROLES = ['owner', 'admin', 'manager', 'creator', 'editor'] as const
+export const ROLES = ['owner', 'admin', 'manager', 'reviewer', 'creator', 'editor'] as const
 export type Role = (typeof ROLES)[number]
 
 export const PLATFORMS = ['tiktok', 'instagram', 'youtube', 'facebook', 'other'] as const

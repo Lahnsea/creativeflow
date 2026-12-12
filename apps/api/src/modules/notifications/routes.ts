@@ -51,4 +51,19 @@ notificationsRoute.patch('/:id/read', async (c) => {
   return ok(c, updated)
 })
 
+// PATCH /api/v1/orgs/:orgId/notifications/read-all
+notificationsRoute.patch('/read-all', async (c) => {
+  const organizationId = c.get('organizationId')
+  const currentUser = c.get('user')
+
+  await db
+    .update(notifications)
+    .set({ isRead: true })
+    .where(
+      and(eq(notifications.organizationId, organizationId), eq(notifications.userId, currentUser.id))
+    )
+
+  return ok(c, { markedAllRead: true })
+})
+
 export default notificationsRoute

@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { and, count, desc, eq, ilike } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@creativeflow/database'
-import { auditLogs, projectMembers, projects, user } from '@creativeflow/database/schema'
+import { auditLogs, member, projectMembers, projects, user } from '@creativeflow/database/schema'
 import { fail, ok } from '../../lib/response'
 import {
   requireAuth,
@@ -142,6 +142,15 @@ projectsRoute.patch('/:id', requirePermission('project:edit'), async (c) => {
     return fail(c, 'NOT_FOUND', 'Proyek tidak ditemukan.', 404)
   }
 
+  await db.insert(auditLogs).values({
+    organizationId,
+    actorId: c.get('user').id,
+    action: parsed.data.status === 'archived' ? 'project.archived' : 'project.updated',
+    entityType: 'project',
+    entityId: id,
+    metadata: JSON.stringify(parsed.data),
+  })
+
   return ok(c, updated)
 })
 
@@ -177,6 +186,26 @@ projectsRoute.post('/:id/members', requirePermission('project:edit'), async (c) 
     return fail(c, 'VALIDATION_ERROR', 'Data anggota proyek tidak valid.', 400)
   }
 
+  const [proj] = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(eq(projects.id, projectId), eq(projects.organizationId, organizationId)))
+    .limit(1)
+
+  if (!proj) {
+    return fail(c, 'NOT_FOUND', 'Proyek tidak ditemukan di organisasi ini.', 404)
+  }
+
+  const [orgMember] = await db
+    .select({ id: member.id })
+    .from(member)
+    .where(and(eq(member.userId, parsed.data.userId), eq(member.organizationId, organizationId)))
+    .limit(1)
+
+  if (!orgMember) {
+    return fail(c, 'CROSS_TENANT_FORBIDDEN', 'User bukan anggota organisasi ini.', 403)
+  }
+
   const [created] = await db
     .insert(projectMembers)
     .values({
@@ -188,6 +217,30 @@ projectsRoute.post('/:id/members', requirePermission('project:edit'), async (c) 
     .returning()
 
   return ok(c, created, 201)
+})
+
+// DELETE /api/v1/orgs/:orgId/projects/:id/members/:memberId
+projectsRoute.delete('/:id/members/:memberId', requirePermission('project:edit'), async (c) => {
+  const organizationId = c.get('organizationId')
+  const projectId = c.req.param('id')
+  const memberId = c.req.param('memberId')
+
+  const [deleted] = await db
+    .delete(projectMembers)
+    .where(
+      and(
+        eq(projectMembers.id, memberId),
+        eq(projectMembers.projectId, projectId),
+        eq(projectMembers.organizationId, organizationId)
+      )
+    )
+    .returning()
+
+  if (!deleted) {
+    return fail(c, 'NOT_FOUND', 'Anggota proyek tidak ditemukan.', 404)
+  }
+
+  return ok(c, { deletedId: deleted.id })
 })
 
 export default projectsRoute

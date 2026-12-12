@@ -201,4 +201,21 @@ mediaRoute.post('/', requirePermission('media:upload'), async (c) => {
   return ok(c, { mediaAssetId: assetId, version: createdVersion }, 201)
 })
 
+// DELETE /api/v1/orgs/:orgId/media/:assetId
+mediaRoute.delete('/:assetId', requirePermission('media:upload'), async (c) => {
+  const organizationId = c.get('organizationId')
+  const assetId = c.req.param('assetId')
+
+  const [deleted] = await db
+    .delete(mediaAssets)
+    .where(and(eq(mediaAssets.id, assetId), eq(mediaAssets.organizationId, organizationId)))
+    .returning()
+
+  if (!deleted) {
+    return fail(c, 'NOT_FOUND', 'Aset media tidak ditemukan.', 404)
+  }
+
+  return ok(c, { deletedId: deleted.id })
+})
+
 export default mediaRoute

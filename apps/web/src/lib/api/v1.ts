@@ -100,6 +100,19 @@ export const orgApi = {
 		request<any>(`/api/v1/organizations/${orgId}/members/${memberId}`, {
 			method: 'PATCH',
 			body: JSON.stringify({ role })
+		}),
+	updateBranding: (
+		orgId: string,
+		data: { name?: string; brandColor?: string; logo?: string | null }
+	) =>
+		request<any>(`/api/v1/organizations/${orgId}`, {
+			method: 'PATCH',
+			body: JSON.stringify(data)
+		}),
+	listAuditLogs: (orgId: string) => request<any[]>(`/api/v1/organizations/${orgId}/audit-logs`),
+	deleteWorkspace: (orgId: string, workspaceId: string) =>
+		request<any>(`/api/v1/organizations/${orgId}/workspaces/${workspaceId}`, {
+			method: 'DELETE'
 		})
 };
 
@@ -114,10 +127,28 @@ export const tenantApi = {
 			method: 'PATCH',
 			body: JSON.stringify(data)
 		}),
+	listProjectMembers: (orgId: string, projectId: string) =>
+		request<any[]>(`/api/v1/orgs/${orgId}/projects/${projectId}/members`),
+	addProjectMember: (orgId: string, projectId: string, userId: string, role: string) =>
+		request<any>(`/api/v1/orgs/${orgId}/projects/${projectId}/members`, {
+			method: 'POST',
+			body: JSON.stringify({ userId, role })
+		}),
+	removeProjectMember: (orgId: string, projectId: string, memberId: string) =>
+		request<any>(`/api/v1/orgs/${orgId}/projects/${projectId}/members/${memberId}`, {
+			method: 'DELETE'
+		}),
 
 	listContent: (orgId: string) => request<any[]>(`/api/v1/orgs/${orgId}/content`),
 	createContent: (orgId: string, data: any) =>
 		request<any>(`/api/v1/orgs/${orgId}/content`, { method: 'POST', body: JSON.stringify(data) }),
+	updateContent: (orgId: string, id: string, data: any) =>
+		request<any>(`/api/v1/orgs/${orgId}/content/${id}`, {
+			method: 'PATCH',
+			body: JSON.stringify(data)
+		}),
+	deleteContent: (orgId: string, id: string) =>
+		request<any>(`/api/v1/orgs/${orgId}/content/${id}`, { method: 'DELETE' }),
 	bulkCreateContent: (orgId: string, projectId: string, items: any[]) =>
 		request<{ importedCount: number; items: any[] }>(`/api/v1/orgs/${orgId}/content/bulk`, {
 			method: 'POST',
@@ -130,6 +161,20 @@ export const tenantApi = {
 		}),
 	getContentHistory: (orgId: string, id: string) =>
 		request<any[]>(`/api/v1/orgs/${orgId}/content/${id}/history`),
+	listWorkflowStages: (orgId: string) =>
+		request<any[]>(`/api/v1/orgs/${orgId}/content/workflow-stages`),
+	createWorkflowStage: (
+		orgId: string,
+		data: { name: string; slug: string; position: number; color: string }
+	) =>
+		request<any>(`/api/v1/orgs/${orgId}/content/workflow-stages`, {
+			method: 'POST',
+			body: JSON.stringify(data)
+		}),
+	deleteWorkflowStage: (orgId: string, stageId: string) =>
+		request<any>(`/api/v1/orgs/${orgId}/content/workflow-stages/${stageId}`, {
+			method: 'DELETE'
+		}),
 
 	listTasks: (orgId: string) => request<any[]>(`/api/v1/orgs/${orgId}/tasks`),
 	createTask: (orgId: string, data: any) =>
@@ -138,6 +183,24 @@ export const tenantApi = {
 		request<any>(`/api/v1/orgs/${orgId}/tasks/${id}`, {
 			method: 'PATCH',
 			body: JSON.stringify(data)
+		}),
+	deleteTask: (orgId: string, id: string) =>
+		request<any>(`/api/v1/orgs/${orgId}/tasks/${id}`, { method: 'DELETE' }),
+	createSubtask: (orgId: string, taskId: string, title: string) =>
+		request<any>(`/api/v1/orgs/${orgId}/tasks/${taskId}/subtasks`, {
+			method: 'POST',
+			body: JSON.stringify({ title })
+		}),
+	listTaskDependencies: (orgId: string, taskId: string) =>
+		request<any[]>(`/api/v1/orgs/${orgId}/tasks/${taskId}/dependencies`),
+	addTaskDependency: (orgId: string, taskId: string, dependsOnTaskId: string) =>
+		request<any>(`/api/v1/orgs/${orgId}/tasks/${taskId}/dependencies`, {
+			method: 'POST',
+			body: JSON.stringify({ dependsOnTaskId })
+		}),
+	deleteTaskDependency: (orgId: string, taskId: string, depId: string) =>
+		request<any>(`/api/v1/orgs/${orgId}/tasks/${taskId}/dependencies/${depId}`, {
+			method: 'DELETE'
 		}),
 
 	listMedia: (orgId: string) => request<any[]>(`/api/v1/orgs/${orgId}/media`),
@@ -151,6 +214,12 @@ export const tenantApi = {
 		),
 	createMediaVersion: (orgId: string, data: any) =>
 		request<any>(`/api/v1/orgs/${orgId}/media`, { method: 'POST', body: JSON.stringify(data) }),
+	getMediaDownloadUrl: (orgId: string, versionId: string) =>
+		request<{ downloadUrl: string; expiresInSeconds: number }>(
+			`/api/v1/orgs/${orgId}/media/${versionId}/download-url`
+		),
+	deleteMediaAsset: (orgId: string, assetId: string) =>
+		request<any>(`/api/v1/orgs/${orgId}/media/${assetId}`, { method: 'DELETE' }),
 
 	listReviews: (orgId: string) => request<any[]>(`/api/v1/orgs/${orgId}/reviews`),
 	submitReview: (
@@ -185,5 +254,7 @@ export const tenantApi = {
 
 	listNotifications: (orgId: string) => request<any[]>(`/api/v1/orgs/${orgId}/notifications`),
 	markNotificationRead: (orgId: string, id: string) =>
-		request<any>(`/api/v1/orgs/${orgId}/notifications/${id}/read`, { method: 'PATCH' })
+		request<any>(`/api/v1/orgs/${orgId}/notifications/${id}/read`, { method: 'PATCH' }),
+	markAllNotificationsRead: (orgId: string) =>
+		request<any>(`/api/v1/orgs/${orgId}/notifications/read-all`, { method: 'PATCH' })
 };

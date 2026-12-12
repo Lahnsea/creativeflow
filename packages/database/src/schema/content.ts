@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, uuid, integer, index } from 'drizzle-orm/pg-core'
+import { pgTable, text, timestamp, uuid, integer, boolean, index } from 'drizzle-orm/pg-core'
 import { organization, user } from './auth'
 import { projects } from './project'
 
@@ -74,4 +74,21 @@ export const statusHistories = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('status_histories_org_idx').on(t.organizationId)]
+)
+
+export const workflowStages = pgTable(
+  'workflow_stages',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    position: integer('position').default(0).notNull(),
+    color: text('color').default('#2563EB').notNull(),
+    isTerminal: boolean('is_terminal').default(false).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('workflow_stages_org_idx').on(t.organizationId)]
 )

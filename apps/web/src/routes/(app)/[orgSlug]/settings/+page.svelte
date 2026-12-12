@@ -1,17 +1,25 @@
 <script lang="ts">
 	import { ROLES } from '@creativeflow/shared';
-	import { orgApi } from '#lib/api/v1';
+	import { orgApi, tenantApi } from '#lib/api/v1';
 	import { tenantState } from '#lib/stores/org.svelte';
 
 	let members = $state<any[]>([]);
 	let joinRequests = $state<any[]>([]);
+	let auditLogs = $state<any[]>([]);
+	let customStages = $state<any[]>([]);
 	let roleOverrides = $state<Record<string, string>>({});
+	let brandName = $state('');
+	let brandColor = $state('#2563EB');
+	let stageName = $state('');
+	let stageSlug = $state('');
+	let stageColor = $state('#2563EB');
 	let inviteEmail = $state('');
 	let inviteRole = $state('creator');
 	let wsName = $state('');
 	let wsSlug = $state('');
 	let feedback = $state('');
 
+	const isOwner = $derived(tenantState.activeOrg?.role === 'owner');
 	const canManageTeam = $derived(
 		tenantState.activeOrg?.role === 'owner' || tenantState.activeOrg?.role === 'admin'
 	);
@@ -19,14 +27,58 @@
 	async function loadAll() {
 		const orgId = tenantState.activeOrg?.id;
 		if (!orgId) return;
+		brandName = tenantState.activeOrg?.name ?? '';
 		members = await orgApi.listMembers(orgId);
 		if (canManageTeam) {
-			joinRequests = await orgApi.listOrgJoinRequests(orgId);
+			const [jrList, logs, stages] = await Promise.all([
+				orgApi.listOrgJoinRequests(orgId),
+				orgApi.listAuditLogs(orgId),
+				tenantApi.listWorkflowStages(orgId)
+			]);
+			joinRequests = jrList;
+			auditLogs = logs;
+			customStages = stages;
 			for (const jr of joinRequests) {
 				if (!roleOverrides[jr.id]) roleOverrides[jr.id] = jr.requestedRole;
 			}
 		} else {
 			joinRequests = [];
+			auditLogs = [];
+		}
+	}
+
+	async function saveBranding(e: Event) {
+		e.preventDefault();
+		const orgId = tenantState.activeOrg?.id;
+		if (!orgId) return;
+		feedback = '';
+		try {
+			await orgApi.updateBranding(orgId, { name: brandName, brandColor });
+			await tenantState.syncForSlug(tenantState.activeOrg!.slug);
+			feedback = 'Branding perusahaan berhasil diperbarui.';
+		} catch (err: any) {
+			feedback = err.message;
+		}
+	}
+
+	async function addCustomStage(e: Event) {
+		e.preventDefault();
+		const orgId = tenantState.activeOrg?.id;
+		if (!orgId) return;
+		feedback = '';
+		try {
+			await tenantApi.createWorkflowStage(orgId, {
+				name: stageName,
+				slug: stageSlug.toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
+				position: customStages.length + 1,
+				color: stageColor
+			});
+			stageName = '';
+			stageSlug = '';
+			customStages = await tenantApi.listWorkflowStages(orgId);
+			feedback = 'Custom workflow stage berhasil ditambahkan.';
+		} catch (err: any) {
+			feedback = err.message;
 		}
 	}
 
@@ -75,6 +127,25 @@
 		wsName = '';
 		wsSlug = '';
 		await tenantState.syncForSlug(tenantState.activeOrg!.slug);
+	}
+
+	async function removeCustomStage(stageId: string) {
+		const orgId = tenantState.activeOrg?.id;
+		if (!orgId) return;
+		await tenantApi.deleteWorkflowStage(orgId, stageId);
+		customStages = customStages.filter((s) => s.id !== stageId);
+	}
+
+	async function removeWorkspace(workspaceId: string) {
+		const orgId = tenantState.activeOrg?.id;
+		if (!orgId) return;
+		feedback = '';
+		try {
+			await orgApi.deleteWorkspace(orgId, workspaceId);
+			await tenantState.syncForSlug(tenantState.activeOrg!.slug);
+		} catch (err: any) {
+			feedback = err.message ?? 'Gagal menghapus workspace';
+		}
 	}
 
 	function roleBadge(role: string) {
@@ -234,6 +305,26 @@
 				>
 					+ Buat Workspace
 				</button>
+				{#if tenantState.workspaces.length > 0}
+					<div class="space-y-1.5 border-t border-slate-100 pt-3">
+						{#each tenantState.workspaces as ws}
+							<div class="flex items-center justify-between text-xs">
+								<span class="font-medium text-slate-700">
+									{ws.name} <span class="font-mono text-slate-400">({ws.slug})</span>
+								</span>
+								{#if tenantState.workspaces.length > 1}
+									<button
+										type="button"
+										onclick={() => removeWorkspace(ws.id)}
+										class="font-semibold text-rose-600 hover:underline"
+									>
+										Hapus
+									</button>
+								{/if}
+							</div>
+						{/each}
+					</div>
+				{/if}
 			</form>
 		</div>
 	{:else}
@@ -292,4 +383,124 @@
 			</tbody>
 		</table>
 	</div>
+
+	{#if isOwner}
+		<!-- Organization Branding -->
+		<form
+			onsubmit={saveBranding}
+			class="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-xs"
+		>
+			<div>
+				<h2 class="text-sm font-semibold text-slate-900">Branding Perusahaan (Khusus Owner)</h2>
+				<p class="text-xs text-slate-500">Sesuaikan nama tampilan dan warna aksen perusahaan.</p>
+			</div>
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+				<div class="sm:col-span-2">
+					<label class="mb-1 block text-xs font-semibold text-slate-700" for="b-name">
+						Nama Perusahaan
+					</label>
+					<input
+						id="b-name"
+						type="text"
+						bind:value={brandName}
+						required
+						class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+					/>
+				</div>
+				<div>
+					<label class="mb-1 block text-xs font-semibold text-slate-700" for="b-color">
+						Warna Brand
+					</label>
+					<input
+						id="b-color"
+						type="color"
+						bind:value={brandColor}
+						class="h-10 w-full cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
+					/>
+				</div>
+			</div>
+			<button
+				type="submit"
+				class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+			>
+				Simpan Branding
+			</button>
+		</form>
+	{/if}
+
+	{#if canManageTeam}
+		<!-- Custom Workflow Stages -->
+		<div class="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+			<div>
+				<h2 class="text-sm font-semibold text-slate-900">Custom Workflow Stages</h2>
+				<p class="text-xs text-slate-500">Tambahkan tahap produksi khusus untuk organisasi ini.</p>
+			</div>
+
+			<form onsubmit={addCustomStage} class="grid grid-cols-1 gap-3 sm:grid-cols-4">
+				<input
+					type="text"
+					bind:value={stageName}
+					required
+					placeholder="Nama Stage (cth: Legal Check)"
+					class="rounded-lg border border-slate-300 px-3 py-2 text-sm sm:col-span-2"
+				/>
+				<input
+					type="text"
+					bind:value={stageSlug}
+					required
+					placeholder="LEGAL_CHECK"
+					class="rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm uppercase"
+				/>
+				<button
+					type="submit"
+					class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+				>
+					+ Tambah Stage
+				</button>
+			</form>
+
+			{#if customStages.length > 0}
+				<div class="flex flex-wrap gap-2">
+					{#each customStages as st}
+						<span
+							class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-mono text-xs font-semibold text-slate-700"
+						>
+							{st.slug} ({st.name})
+							<button
+								type="button"
+								onclick={() => removeCustomStage(st.id)}
+								class="ml-1 text-rose-600 hover:text-rose-800"
+								title="Hapus stage"
+							>
+								×
+							</button>
+						</span>
+					{/each}
+				</div>
+			{/if}
+		</div>
+
+		<!-- Audit Logs -->
+		<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+			<div class="border-b border-slate-200 px-6 py-4">
+				<h2 class="text-sm font-semibold text-slate-900">Audit Log Perusahaan</h2>
+				<p class="text-xs text-slate-500">Rekam jejak aktivitas penting di organisasi ini.</p>
+			</div>
+			<div class="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+				{#if auditLogs.length === 0}
+					<p class="px-6 py-8 text-center text-xs text-slate-400">Belum ada audit log.</p>
+				{:else}
+					{#each auditLogs as log}
+						<div class="flex flex-wrap items-center justify-between gap-2 px-6 py-3 text-xs">
+							<div>
+								<span class="font-mono font-semibold text-blue-700">{log.action}</span>
+								<span class="ml-2 text-slate-600">oleh {log.actorName ?? 'Sistem'}</span>
+							</div>
+							<span class="text-slate-400">{new Date(log.createdAt).toLocaleString('id-ID')}</span>
+						</div>
+					{/each}
+				{/if}
+			</div>
+		</div>
+	{/if}
 </div>

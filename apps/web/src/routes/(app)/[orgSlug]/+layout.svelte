@@ -106,6 +106,13 @@
 		notifications = notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n));
 	}
 
+	async function markAllRead() {
+		const orgId = tenantState.activeOrg?.id;
+		if (!orgId) return;
+		await tenantApi.markAllNotificationsRead(orgId);
+		notifications = notifications.map((n) => ({ ...n, isRead: true }));
+	}
+
 	function getInitials(name: string | undefined) {
 		if (!name) return 'CF';
 		return name
@@ -215,30 +222,14 @@
 			: '-translate-x-full'}"
 	>
 		<!-- Brand -->
-		<div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-			<div class="flex items-center gap-3">
-				<div
-					class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-xs"
-				>
-					<svg
-						class="h-5 w-5"
-						fill="none"
-						viewBox="0 0 24 24"
-						stroke="currentColor"
-						stroke-width="2"
-					>
-						<path
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"
-						/>
-					</svg>
-				</div>
-				<div class="min-w-0">
-					<span class="block text-sm font-bold tracking-tight text-slate-900">CreativeFlow</span>
-					<p class="truncate text-[11px] text-slate-500">Production SaaS</p>
-				</div>
-			</div>
+		<div class="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
+			<a href="/{orgSlug}/dashboard" class="flex items-center">
+				<img
+					src="/logo.svg"
+					alt="CreativeFlow"
+					class="h-8 w-auto rounded-lg object-contain dark:bg-white dark:px-2"
+				/>
+			</a>
 		</div>
 
 		<!-- Organization & Workspace Switcher -->
@@ -479,11 +470,22 @@
 					<div
 						class="absolute top-12 right-0 z-30 w-80 rounded-xl border border-slate-200 bg-white p-4 shadow-xl"
 					>
-						<div class="mb-2 flex items-center justify-between">
+						<div class="mb-2 flex items-center justify-between gap-2">
 							<p class="text-xs font-semibold tracking-wider text-slate-500 uppercase">
 								Notifikasi
 							</p>
-							<span class="text-[11px] text-slate-400">{unreadCount} belum dibaca</span>
+							<div class="flex items-center gap-2">
+								<span class="text-[11px] text-slate-400">{unreadCount} belum dibaca</span>
+								{#if unreadCount > 0}
+									<button
+										type="button"
+										onclick={markAllRead}
+										class="text-[11px] font-semibold text-blue-600 hover:underline"
+									>
+										Tandai semua
+									</button>
+								{/if}
+							</div>
 						</div>
 						{#if notifications.length === 0}
 							<p class="py-6 text-center text-xs text-slate-400">Belum ada notifikasi.</p>

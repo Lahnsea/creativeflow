@@ -71,6 +71,7 @@ export const organization = pgTable('organization', {
   name: text('name').notNull(),
   slug: text('slug').notNull().unique(),
   logo: text('logo'),
+  brandColor: text('brand_color').default('#2563EB'),
   metadata: text('metadata'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 })

@@ -8,6 +8,7 @@ import {
   contentItems,
   projects,
   statusHistories,
+  workflowStages,
 } from '@creativeflow/database/schema'
 import {
   CONTENT_TYPES,
@@ -311,6 +312,161 @@ contentRoute.get('/:id/history', async (c) => {
     .orderBy(desc(statusHistories.createdAt))
 
   return ok(c, rows)
+})
+
+const customStageSchema = z.object({
+  name: z.string().min(2).max(60),
+  slug: z
+    .string()
+    .min(2)
+    .max(40)
+    .regex(/^[A-Z0-9_]+$/),
+  position: z.number().int().nonnegative().default(0),
+  color: z
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/)
+    .default('#2563EB'),
+  isTerminal: z.boolean().default(false),
+})
+
+// GET /api/v1/orgs/:orgId/content/workflow-stages
+contentRoute.get('/workflow-stages', async (c) => {
+  const organizationId = c.get('organizationId')
+  const rows = await db
+    .select()
+    .from(workflowStages)
+    .where(eq(workflowStages.organizationId, organizationId))
+    .orderBy(workflowStages.position)
+  return ok(c, rows)
+})
+
+// POST /api/v1/orgs/:orgId/content/workflow-stages
+contentRoute.post('/workflow-stages', requirePermission('workflow:manage'), async (c) => {
+  const organizationId = c.get('organizationId')
+  const body = await c.req.json()
+  const parsed = customStageSchema.safeParse(body)
+  if (!parsed.success) {
+    return fail(c, 'VALIDATION_ERROR', 'Data workflow stage tidak valid.', 400)
+  }
+
+  const [created] = await db
+    .insert(workflowStages)
+    .values({
+      organizationId,
+      name: parsed.data.name,
+      slug: parsed.data.slug,
+      position: parsed.data.position,
+      color: parsed.data.color,
+      isTerminal: parsed.data.isTerminal,
+    })
+    .returning()
+
+  return ok(c, created, 201)
+})
+
+// DELETE /api/v1/orgs/:orgId/content/workflow-stages/:stageId
+contentRoute.delete('/workflow-stages/:stageId', requirePermission('workflow:manage'), async (c) => {
+  const organizationId = c.get('organizationId')
+  const stageId = c.req.param('stageId')
+
+  const [deleted] = await db
+    .delete(workflowStages)
+    .where(and(eq(workflowStages.id, stageId), eq(workflowStages.organizationId, organizationId)))
+    .returning()
+
+  if (!deleted) {
+    return fail(c, 'NOT_FOUND', 'Workflow stage tidak ditemukan.', 404)
+  }
+
+  return ok(c, { deletedId: deleted.id })
+})
+
+const updateContentSchema = createContentSchema.partial().omit({ projectId: true })
+
+// PATCH /api/v1/orgs/:orgId/content/:id
+contentRoute.patch('/:id', requirePermission('content:edit'), async (c) => {
+  const organizationId = c.get('organizationId')
+  const currentUser = c.get('user')
+  const id = c.req.param('id')
+  const body = await c.req.json()
+  const parsed = updateContentSchema.safeParse(body)
+  if (!parsed.success) {
+    return fail(c, 'VALIDATION_ERROR', 'Data pembaruan konten tidak valid.', 400, parsed.error.flatten())
+  }
+
+  const d = parsed.data
+  const itemUpdate: Record<string, unknown> = { updatedAt: new Date() }
+  if (d.title !== undefined) itemUpdate.title = d.title.trim()
+  if (d.productName !== undefined) itemUpdate.productName = d.productName
+  if (d.platform !== undefined) itemUpdate.platform = d.platform
+  if (d.contentType !== undefined) itemUpdate.contentType = d.contentType
+  if (d.deadline !== undefined) itemUpdate.deadline = d.deadline ? new Date(d.deadline) : null
+
+  const [updated] = await db
+    .update(contentItems)
+    .set(itemUpdate)
+    .where(and(eq(contentItems.id, id), eq(contentItems.organizationId, organizationId)))
+    .returning()
+
+  if (!updated) {
+    return fail(c, 'NOT_FOUND', 'Konten tidak ditemukan.', 404)
+  }
+
+  const briefUpdate: Record<string, unknown> = { updatedAt: new Date() }
+  if (d.targetAudience !== undefined) briefUpdate.targetAudience = d.targetAudience
+  if (d.objective !== undefined) briefUpdate.objective = d.objective
+  if (d.script !== undefined) briefUpdate.script = d.script
+  if (d.storyboard !== undefined) briefUpdate.storyboard = d.storyboard
+  if (d.visualReferences !== undefined) briefUpdate.visualReferences = d.visualReferences
+  if (d.cta !== undefined) briefUpdate.cta = d.cta
+  if (d.videoDurationSec !== undefined) briefUpdate.videoDurationSec = d.videoDurationSec
+
+  if (Object.keys(briefUpdate).length > 1) {
+    await db
+      .update(contentBriefs)
+      .set(briefUpdate)
+      .where(
+        and(eq(contentBriefs.contentItemId, id), eq(contentBriefs.organizationId, organizationId))
+      )
+  }
+
+  await db.insert(auditLogs).values({
+    organizationId,
+    actorId: currentUser.id,
+    action: 'content.updated',
+    entityType: 'content_item',
+    entityId: id,
+    metadata: JSON.stringify({ title: updated.title }),
+  })
+
+  return ok(c, updated)
+})
+
+// DELETE /api/v1/orgs/:orgId/content/:id
+contentRoute.delete('/:id', requirePermission('content:edit'), async (c) => {
+  const organizationId = c.get('organizationId')
+  const currentUser = c.get('user')
+  const id = c.req.param('id')
+
+  const [deleted] = await db
+    .delete(contentItems)
+    .where(and(eq(contentItems.id, id), eq(contentItems.organizationId, organizationId)))
+    .returning()
+
+  if (!deleted) {
+    return fail(c, 'NOT_FOUND', 'Konten tidak ditemukan.', 404)
+  }
+
+  await db.insert(auditLogs).values({
+    organizationId,
+    actorId: currentUser.id,
+    action: 'content.deleted',
+    entityType: 'content_item',
+    entityId: id,
+    metadata: JSON.stringify({ title: deleted.title }),
+  })
+
+  return ok(c, { deletedId: deleted.id })
 })
 
 export default contentRoute

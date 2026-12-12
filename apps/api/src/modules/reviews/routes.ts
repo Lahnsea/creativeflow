@@ -109,6 +109,21 @@ reviewsRoute.post('/', requirePermission('review:submit'), async (c) => {
     return fail(c, 'NOT_FOUND', 'Versi media tidak ditemukan.', 404)
   }
 
+  const [content] = await db
+    .select({ id: contentItems.id })
+    .from(contentItems)
+    .where(
+      and(
+        eq(contentItems.id, parsed.data.contentItemId),
+        eq(contentItems.organizationId, organizationId)
+      )
+    )
+    .limit(1)
+
+  if (!content) {
+    return fail(c, 'NOT_FOUND', 'Konten tidak ditemukan di organisasi ini.', 404)
+  }
+
   const [created] = await db
     .insert(reviews)
     .values({

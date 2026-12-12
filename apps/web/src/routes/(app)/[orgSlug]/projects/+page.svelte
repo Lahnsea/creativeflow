@@ -1,13 +1,22 @@
 <script lang="ts">
-	import { tenantApi } from '#lib/api/v1';
+	import { ROLES } from '@creativeflow/shared';
+	import { orgApi, tenantApi } from '#lib/api/v1';
 	import { tenantState } from '#lib/stores/org.svelte';
 
 	let projects = $state<any[]>([]);
+	let orgMembers = $state<any[]>([]);
 	let search = $state('');
 	let statusFilter = $state('all');
 	let pageNum = $state(1);
 	let total = $state(0);
 	let showModal = $state(false);
+
+	// Project Members modal
+	let selectedProject = $state<any>(null);
+	let projectMembers = $state<any[]>([]);
+	let newMemberUserId = $state('');
+	let newMemberRole = $state('creator');
+	let memberError = $state('');
 
 	let name = $state('');
 	let description = $state('');
@@ -18,9 +27,14 @@
 		const orgId = tenantState.activeOrg?.id;
 		if (!orgId) return;
 		const qs = `?search=${encodeURIComponent(search)}&status=${statusFilter}&page=${pageNum}&limit=10`;
-		const res = await tenantApi.listProjects(orgId, qs);
+		const [res, members] = await Promise.all([
+			tenantApi.listProjects(orgId, qs),
+			orgApi.listMembers(orgId)
+		]);
 		projects = res.items;
 		total = res.pagination.total;
+		orgMembers = members;
+		if (!newMemberUserId && members[0]) newMemberUserId = members[0].userId;
 	}
 
 	$effect(() => {
@@ -57,20 +71,48 @@
 		await tenantApi.updateProject(orgId, id, { status: 'archived' });
 		await loadProjects();
 	}
+
+	async function openMembersModal(proj: any) {
+		selectedProject = proj;
+		memberError = '';
+		const orgId = tenantState.activeOrg?.id;
+		if (!orgId) return;
+		projectMembers = await tenantApi.listProjectMembers(orgId, proj.id);
+	}
+
+	async function addMemberToProject(e: Event) {
+		e.preventDefault();
+		const orgId = tenantState.activeOrg?.id;
+		if (!orgId || !selectedProject || !newMemberUserId) return;
+		memberError = '';
+		try {
+			await tenantApi.addProjectMember(orgId, selectedProject.id, newMemberUserId, newMemberRole);
+			projectMembers = await tenantApi.listProjectMembers(orgId, selectedProject.id);
+		} catch (err: any) {
+			memberError = err.message ?? 'Gagal menambahkan anggota proyek';
+		}
+	}
+
+	async function removeMemberFromProject(memberId: string) {
+		const orgId = tenantState.activeOrg?.id;
+		if (!orgId || !selectedProject) return;
+		await tenantApi.removeProjectMember(orgId, selectedProject.id, memberId);
+		projectMembers = await tenantApi.listProjectMembers(orgId, selectedProject.id);
+	}
 </script>
 
 <div class="space-y-6">
 	<div class="flex flex-wrap items-center justify-between gap-4">
 		<div>
-			<h1 class="text-2xl font-bold tracking-tight text-slate-900">Manajemen Proyek</h1>
-			<p class="mt-1 text-sm text-slate-600">
-				Kelola kampanye dan proyek produksi konten organisasi.
+			<h1 class="text-xl font-semibold tracking-tight text-slate-900">Manajemen Proyek</h1>
+			<p class="mt-0.5 text-sm text-slate-500">
+				Kelola kampanye, akses anggota per proyek, dan deadline produksi.
 			</p>
 		</div>
 		<button
 			type="button"
 			onclick={() => (showModal = true)}
-			class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+			class="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
 		>
 			+ Proyek Baru
 		</button>
@@ -143,14 +185,24 @@
 								{proj.deadline ? new Date(proj.deadline).toLocaleDateString('id-ID') : '-'}
 							</td>
 							<td class="px-5 py-3.5 text-right">
-								{#if proj.status !== 'archived'}
+								<div class="flex items-center justify-end gap-3">
 									<button
-										onclick={() => archiveProject(proj.id)}
-										class="text-xs font-medium text-amber-600 hover:underline"
+										type="button"
+										onclick={() => openMembersModal(proj)}
+										class="text-xs font-semibold text-blue-600 hover:underline"
 									>
-										Arsipkan
+										Anggota
 									</button>
-								{/if}
+									{#if proj.status !== 'archived'}
+										<button
+											type="button"
+											onclick={() => archiveProject(proj.id)}
+											class="text-xs font-medium text-amber-600 hover:underline"
+										>
+											Arsipkan
+										</button>
+									{/if}
+								</div>
 							</td>
 						</tr>
 					{/each}
@@ -187,6 +239,7 @@
 	</div>
 </div>
 
+<!-- Modal Buat Proyek -->
 {#if showModal}
 	<div
 		class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
@@ -242,6 +295,95 @@
 					</button>
 				</div>
 			</form>
+		</div>
+	</div>
+{/if}
+
+<!-- Modal Anggota Proyek -->
+{#if selectedProject}
+	<div
+		class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+	>
+		<div class="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
+			<div class="mb-4 flex items-center justify-between">
+				<div>
+					<h2 class="text-base font-semibold text-slate-900">
+						Anggota Proyek: {selectedProject.name}
+					</h2>
+					<p class="text-xs text-slate-500">Kontrol akses user pada proyek ini.</p>
+				</div>
+				<button
+					type="button"
+					onclick={() => (selectedProject = null)}
+					class="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+				>
+					✕
+				</button>
+			</div>
+
+			{#if memberError}
+				<div class="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
+					{memberError}
+				</div>
+			{/if}
+
+			<form onsubmit={addMemberToProject} class="mb-4 flex flex-wrap gap-2">
+				<select
+					bind:value={newMemberUserId}
+					class="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+				>
+					{#each orgMembers as m}
+						<option value={m.userId}>{m.name} ({m.email})</option>
+					{/each}
+				</select>
+				<select
+					bind:value={newMemberRole}
+					class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs capitalize"
+				>
+					{#each ROLES.filter((r) => r !== 'owner') as r}
+						<option value={r}>{r}</option>
+					{/each}
+				</select>
+				<button
+					type="submit"
+					class="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+				>
+					+ Tambah
+				</button>
+			</form>
+
+			<div
+				class="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200"
+			>
+				{#if projectMembers.length === 0}
+					<p class="px-4 py-6 text-center text-xs text-slate-400">
+						Belum ada anggota proyek khusus.
+					</p>
+				{:else}
+					{#each projectMembers as pm}
+						<div class="flex items-center justify-between px-4 py-2.5 text-xs">
+							<div>
+								<p class="font-semibold text-slate-900">{pm.name}</p>
+								<p class="text-slate-500">{pm.email}</p>
+							</div>
+							<div class="flex items-center gap-2">
+								<span
+									class="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 uppercase"
+								>
+									{pm.role}
+								</span>
+								<button
+									type="button"
+									onclick={() => removeMemberFromProject(pm.id)}
+									class="font-semibold text-rose-600 hover:underline"
+								>
+									Hapus
+								</button>
+							</div>
+						</div>
+					{/each}
+				{/if}
+			</div>
 		</div>
 	</div>
 {/if}

@@ -49,3 +49,24 @@ export const taskAssignees = pgTable(
     index('task_assignees_org_idx').on(t.organizationId),
   ]
 )
+
+export const taskDependencies = pgTable(
+  'task_dependencies',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    taskId: uuid('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    dependsOnTaskId: uuid('depends_on_task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('task_deps_pair_uidx').on(t.taskId, t.dependsOnTaskId),
+    index('task_deps_org_idx').on(t.organizationId),
+  ]
+)

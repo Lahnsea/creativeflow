@@ -12,6 +12,7 @@ import {
   workspaces,
 } from '@creativeflow/database/schema'
 import { ROLES } from '@creativeflow/shared'
+import { canAssignRole } from '../../lib/rbac'
 import { fail, ok } from '../../lib/response'
 import {
   requireAuth,
@@ -61,6 +62,7 @@ orgsRoute.get('/', async (c) => {
       name: organization.name,
       slug: organization.slug,
       logo: organization.logo,
+      brandColor: organization.brandColor,
       role: member.role,
       createdAt: organization.createdAt,
     })
@@ -163,6 +165,37 @@ orgsRoute.post(
   }
 )
 
+// DELETE /api/v1/organizations/:orgId/workspaces/:workspaceId
+orgsRoute.delete(
+  '/:orgId/workspaces/:workspaceId',
+  requireOrgMember,
+  requirePermission('workspace:manage'),
+  async (c) => {
+    const organizationId = c.get('organizationId')
+    const workspaceId = c.req.param('workspaceId')
+
+    const allWs = await db
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(eq(workspaces.organizationId, organizationId))
+
+    if (allWs.length <= 1) {
+      return fail(c, 'CANNOT_DELETE_LAST', 'Organisasi harus memiliki minimal satu workspace.', 400)
+    }
+
+    const [deleted] = await db
+      .delete(workspaces)
+      .where(and(eq(workspaces.id, workspaceId), eq(workspaces.organizationId, organizationId)))
+      .returning()
+
+    if (!deleted) {
+      return fail(c, 'NOT_FOUND', 'Workspace tidak ditemukan.', 404)
+    }
+
+    return ok(c, { deletedId: deleted.id })
+  }
+)
+
 // GET /api/v1/organizations/:orgId/members
 orgsRoute.get('/:orgId/members', requireOrgMember, async (c) => {
   const organizationId = c.get('organizationId')
@@ -190,10 +223,20 @@ orgsRoute.post(
   async (c) => {
     const organizationId = c.get('organizationId')
     const currentUser = c.get('user')
+    const actorRole = c.get('memberRole')
     const body = await c.req.json()
     const parsed = inviteSchema.safeParse(body)
     if (!parsed.success) {
       return fail(c, 'VALIDATION_ERROR', 'Data undangan tidak valid.', 400, parsed.error.flatten())
+    }
+
+    if (!canAssignRole(actorRole, parsed.data.role)) {
+      return fail(
+        c,
+        'PRIVILEGE_ESCALATION',
+        `Role '${actorRole}' tidak dapat mengundang dengan role '${parsed.data.role}'.`,
+        403
+      )
     }
 
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
@@ -211,6 +254,37 @@ orgsRoute.post(
       .returning()
 
     return ok(c, created, 201)
+  }
+)
+
+// DELETE /api/v1/organizations/:orgId/workspaces/:workspaceId
+orgsRoute.delete(
+  '/:orgId/workspaces/:workspaceId',
+  requireOrgMember,
+  requirePermission('workspace:manage'),
+  async (c) => {
+    const organizationId = c.get('organizationId')
+    const workspaceId = c.req.param('workspaceId')
+
+    const allWs = await db
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(eq(workspaces.organizationId, organizationId))
+
+    if (allWs.length <= 1) {
+      return fail(c, 'CANNOT_DELETE_LAST', 'Organisasi harus memiliki minimal satu workspace.', 400)
+    }
+
+    const [deleted] = await db
+      .delete(workspaces)
+      .where(and(eq(workspaces.id, workspaceId), eq(workspaces.organizationId, organizationId)))
+      .returning()
+
+    if (!deleted) {
+      return fail(c, 'NOT_FOUND', 'Workspace tidak ditemukan.', 404)
+    }
+
+    return ok(c, { deletedId: deleted.id })
   }
 )
 
@@ -278,11 +352,35 @@ orgsRoute.patch(
   requirePermission('member:manage'),
   async (c) => {
     const organizationId = c.get('organizationId')
+    const actorRole = c.get('memberRole')
+    const currentUser = c.get('user')
     const memberId = c.req.param('memberId')
     const body = await c.req.json()
     const parsed = updateRoleSchema.safeParse(body)
     if (!parsed.success) {
       return fail(c, 'VALIDATION_ERROR', 'Role tidak valid.', 400)
+    }
+
+    const [targetMember] = await db
+      .select()
+      .from(member)
+      .where(and(eq(member.id, memberId), eq(member.organizationId, organizationId)))
+      .limit(1)
+
+    if (!targetMember) {
+      return fail(c, 'NOT_FOUND', 'Anggota tidak ditemukan.', 404)
+    }
+
+    if (
+      !canAssignRole(actorRole, parsed.data.role) ||
+      (targetMember.role === 'owner' && actorRole !== 'owner')
+    ) {
+      return fail(
+        c,
+        'PRIVILEGE_ESCALATION',
+        `Role '${actorRole}' tidak berwenang mengubah anggota menjadi '${parsed.data.role}'.`,
+        403
+      )
     }
 
     const [updated] = await db
@@ -291,16 +389,21 @@ orgsRoute.patch(
       .where(and(eq(member.id, memberId), eq(member.organizationId, organizationId)))
       .returning()
 
-    if (!updated) {
-      return fail(c, 'NOT_FOUND', 'Anggota tidak ditemukan.', 404)
-    }
+    await db.insert(auditLogs).values({
+      organizationId,
+      actorId: currentUser.id,
+      action: 'member.role_updated',
+      entityType: 'member',
+      entityId: memberId,
+      metadata: JSON.stringify({ from: targetMember.role, to: parsed.data.role }),
+    })
 
     return ok(c, updated)
   }
 )
 
 const joinRequestSchema = z.object({
-  requestedRole: z.enum(['manager', 'creator', 'editor']).default('creator'),
+  requestedRole: z.enum(['manager', 'reviewer', 'creator', 'editor']).default('creator'),
   note: z.string().max(300).optional(),
 })
 
@@ -433,6 +536,7 @@ orgsRoute.post(
   requirePermission('member:manage'),
   async (c) => {
     const organizationId = c.get('organizationId')
+    const actorRole = c.get('memberRole')
     const currentUser = c.get('user')
     const requestId = c.req.param('requestId')
     const body = await c.req.json()
@@ -457,13 +561,21 @@ orgsRoute.post(
       return fail(c, 'NOT_FOUND', 'Pengajuan tidak ditemukan atau sudah diproses.', 404)
     }
 
-    await db
-      .update(joinRequests)
-      .set({ status: parsed.data.decision, reviewedBy: currentUser.id })
-      .where(eq(joinRequests.id, requestId))
-
     if (parsed.data.decision === 'approved') {
       const assignedRole = parsed.data.role ?? reqRow.requestedRole
+      if (!canAssignRole(actorRole, assignedRole)) {
+        return fail(
+          c,
+          'PRIVILEGE_ESCALATION',
+          `Role '${actorRole}' tidak dapat menyetujui dengan role '${assignedRole}'.`,
+          403
+        )
+      }
+      await db
+        .update(joinRequests)
+        .set({ status: parsed.data.decision, reviewedBy: currentUser.id })
+        .where(eq(joinRequests.id, requestId))
+
       await db
         .insert(member)
         .values({
@@ -482,9 +594,78 @@ orgsRoute.post(
         entityId: requestId,
         metadata: JSON.stringify({ userId: reqRow.userId, role: assignedRole }),
       })
+    } else {
+      await db
+        .update(joinRequests)
+        .set({ status: parsed.data.decision, reviewedBy: currentUser.id })
+        .where(eq(joinRequests.id, requestId))
     }
 
     return ok(c, { id: requestId, status: parsed.data.decision })
+  }
+)
+
+const brandingSchema = z.object({
+  name: z.string().min(2).max(80).optional(),
+  logo: z.string().max(1_500_000).nullable().optional(),
+  brandColor: z
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/)
+    .optional(),
+})
+
+// PATCH /api/v1/organizations/:orgId — Update Organization Branding (Khusus Owner)
+orgsRoute.patch('/:orgId', requireOrgMember, requirePermission('org:manage'), async (c) => {
+  const organizationId = c.get('organizationId')
+  const currentUser = c.get('user')
+  const body = await c.req.json()
+  const parsed = brandingSchema.safeParse(body)
+  if (!parsed.success) {
+    return fail(c, 'VALIDATION_ERROR', 'Data branding tidak valid.', 400, parsed.error.flatten())
+  }
+
+  const [updated] = await db
+    .update(organization)
+    .set(parsed.data)
+    .where(eq(organization.id, organizationId))
+    .returning()
+
+  await db.insert(auditLogs).values({
+    organizationId,
+    actorId: currentUser.id,
+    action: 'organization.branding_updated',
+    entityType: 'organization',
+    entityId: organizationId,
+    metadata: JSON.stringify(parsed.data),
+  })
+
+  return ok(c, updated)
+})
+
+// GET /api/v1/organizations/:orgId/audit-logs — Lihat histori audit log organisasi
+orgsRoute.get(
+  '/:orgId/audit-logs',
+  requireOrgMember,
+  requirePermission('audit:read'),
+  async (c) => {
+    const organizationId = c.get('organizationId')
+    const rows = await db
+      .select({
+        id: auditLogs.id,
+        action: auditLogs.action,
+        entityType: auditLogs.entityType,
+        entityId: auditLogs.entityId,
+        metadata: auditLogs.metadata,
+        actorName: user.name,
+        createdAt: auditLogs.createdAt,
+      })
+      .from(auditLogs)
+      .leftJoin(user, eq(auditLogs.actorId, user.id))
+      .where(eq(auditLogs.organizationId, organizationId))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(50)
+
+    return ok(c, rows)
   }
 )
 

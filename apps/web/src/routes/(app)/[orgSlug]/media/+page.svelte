@@ -13,6 +13,10 @@
 	let fileName = $state('');
 	let externalUrl = $state('');
 	let mimeType = $state('video/mp4');
+	let fileSizeBytes = $state(0);
+	let selectedFile = $state<File | null>(null);
+	let uploading = $state(false);
+	let uploadNotice = $state('');
 	let notes = $state('');
 
 	async function loadAll() {
@@ -31,32 +35,69 @@
 		if (tenantState.activeOrg?.id) loadAll();
 	});
 
+	function handleFilePick(e: Event) {
+		const file = (e.currentTarget as HTMLInputElement).files?.[0] ?? null;
+		selectedFile = file;
+		if (file) {
+			fileName = file.name;
+			mimeType = file.type || 'application/octet-stream';
+			fileSizeBytes = file.size;
+		}
+	}
+
 	async function uploadVersion(e: Event) {
 		e.preventDefault();
 		const orgId = tenantState.activeOrg?.id;
 		if (!orgId) return;
-		const signed = await tenantApi.getUploadUrl(orgId, {
-			contentItemId,
-			fileName,
-			mimeType
-		});
-		await tenantApi.createMediaVersion(orgId, {
-			mediaAssetId: mediaAssetId || undefined,
-			contentItemId,
-			title,
-			mediaType,
-			storageKey: signed.storageKey,
-			externalUrl: externalUrl.trim() || null,
-			fileName,
-			mimeType,
-			notes: notes || null
-		});
-		fileName = '';
-		externalUrl = '';
-		notes = '';
-		mediaAssetId = '';
-		showModal = false;
-		await loadAll();
+		uploading = true;
+		uploadNotice = '';
+		try {
+			const signed = await tenantApi.getUploadUrl(orgId, {
+				contentItemId,
+				fileName,
+				mimeType
+			});
+			if (selectedFile) {
+				try {
+					await fetch(signed.uploadUrl, {
+						method: 'PUT',
+						body: selectedFile,
+						headers: { 'Content-Type': mimeType }
+					});
+				} catch {
+					uploadNotice = 'S3/MinIO belum aktif di lokal; metadata versi & link tetap disimpan.';
+				}
+			}
+			await tenantApi.createMediaVersion(orgId, {
+				mediaAssetId: mediaAssetId || undefined,
+				contentItemId,
+				title,
+				mediaType,
+				storageKey: signed.storageKey,
+				externalUrl: externalUrl.trim() || null,
+				fileName,
+				mimeType,
+				fileSizeBytes,
+				notes: notes || null
+			});
+			fileName = '';
+			externalUrl = '';
+			selectedFile = null;
+			fileSizeBytes = 0;
+			notes = '';
+			mediaAssetId = '';
+			showModal = false;
+			await loadAll();
+		} finally {
+			uploading = false;
+		}
+	}
+
+	async function openSignedDownload(versionId: string) {
+		const orgId = tenantState.activeOrg?.id;
+		if (!orgId) return;
+		const res = await tenantApi.getMediaDownloadUrl(orgId, versionId);
+		window.open(res.downloadUrl, '_blank', 'noopener,noreferrer');
 	}
 
 	async function submitToReview(contentId: string, versionId: string) {
@@ -68,6 +109,13 @@
 			summary: 'Diajukan untuk review tim'
 		});
 		alert('Versi media berhasil diajukan ke antrean Review!');
+	}
+
+	async function removeMediaAsset(assetId: string) {
+		const orgId = tenantState.activeOrg?.id;
+		if (!orgId) return;
+		await tenantApi.deleteMediaAsset(orgId, assetId);
+		await loadAll();
 	}
 </script>
 
@@ -88,6 +136,12 @@
 		</button>
 	</div>
 
+	{#if uploadNotice}
+		<div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+			{uploadNotice}
+		</div>
+	{/if}
+
 	<div class="space-y-4">
 		{#if mediaList.length === 0}
 			<div
@@ -105,18 +159,27 @@
 								Konten: {asset.contentTitle ?? '-'} • Tipe: {asset.mediaType}
 							</p>
 						</div>
-						<button
-							type="button"
-							onclick={() => {
-								mediaAssetId = asset.id;
-								contentItemId = asset.contentItemId;
-								title = asset.title;
-								showModal = true;
-							}}
-							class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-						>
-							+ Tambah Versi Baru
-						</button>
+						<div class="flex items-center gap-2">
+							<button
+								type="button"
+								onclick={() => {
+									mediaAssetId = asset.id;
+									contentItemId = asset.contentItemId;
+									title = asset.title;
+									showModal = true;
+								}}
+								class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+							>
+								+ Tambah Versi Baru
+							</button>
+							<button
+								type="button"
+								onclick={() => removeMediaAsset(asset.id)}
+								class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+							>
+								Hapus Aset
+							</button>
+						</div>
 					</div>
 
 					<div class="mt-3 divide-y divide-slate-100">
@@ -143,13 +206,22 @@
 										<p class="mt-0.5 text-xs text-slate-500">Catatan: {v.notes}</p>
 									{/if}
 								</div>
-								<button
-									type="button"
-									onclick={() => submitToReview(asset.contentItemId, v.id)}
-									class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
-								>
-									Ajukan Review
-								</button>
+								<div class="flex items-center gap-2">
+									<button
+										type="button"
+										onclick={() => openSignedDownload(v.id)}
+										class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+									>
+										Signed URL
+									</button>
+									<button
+										type="button"
+										onclick={() => submitToReview(asset.contentItemId, v.id)}
+										class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+									>
+										Ajukan Review
+									</button>
+								</div>
 							</div>
 						{/each}
 					</div>
@@ -221,6 +293,18 @@
 					</div>
 				</div>
 				<div>
+					<label class="mb-1 block text-xs font-semibold text-slate-700" for="m-file-bin">
+						File Fisik ke S3 / MinIO (Opsional)
+					</label>
+					<input
+						id="m-file-bin"
+						type="file"
+						accept="video/*,image/*"
+						onchange={handleFilePick}
+						class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-600 file:mr-2 file:rounded file:border-0 file:bg-blue-50 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-blue-700"
+					/>
+				</div>
+				<div>
 					<label class="mb-1 block text-xs font-semibold text-slate-700" for="m-url">
 						Link Google Drive / Video QC
 					</label>
@@ -252,9 +336,10 @@
 					</button>
 					<button
 						type="submit"
-						class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white"
+						disabled={uploading}
+						class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 					>
-						Simpan Versi
+						{uploading ? 'Mengunggah...' : 'Simpan Versi'}
 					</button>
 				</div>
 			</form>

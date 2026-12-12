@@ -11,9 +11,24 @@
 	let selectedBrief = $state<any>(null);
 	let stageHistory = $state<any[]>([]);
 	let loadingHistory = $state(false);
+	let editingBrief = $state(false);
+	let editTitle = $state('');
+	let editPlatform = $state('tiktok');
+	let editTargetAudience = $state('');
+	let editCta = $state('');
+	let editScript = $state('');
+	let editStoryboard = $state('');
+	let savingEdit = $state(false);
 
 	async function openInspector(item: any) {
 		selectedBrief = item;
+		editingBrief = false;
+		editTitle = item.title ?? '';
+		editPlatform = item.platform ?? 'tiktok';
+		editTargetAudience = item.targetAudience ?? '';
+		editCta = item.cta ?? '';
+		editScript = item.script ?? '';
+		editStoryboard = item.storyboard ?? '';
 		stageHistory = [];
 		const orgId = tenantState.activeOrg?.id;
 		if (!orgId) return;
@@ -23,6 +38,36 @@
 		} finally {
 			loadingHistory = false;
 		}
+	}
+
+	async function saveBriefEdit(e: Event) {
+		e.preventDefault();
+		const orgId = tenantState.activeOrg?.id;
+		if (!orgId || !selectedBrief) return;
+		savingEdit = true;
+		try {
+			await tenantApi.updateContent(orgId, selectedBrief.id, {
+				title: editTitle,
+				platform: editPlatform,
+				targetAudience: editTargetAudience || null,
+				cta: editCta || null,
+				script: editScript || null,
+				storyboard: editStoryboard || null
+			});
+			await loadAll();
+			selectedBrief = contents.find((c) => c.id === selectedBrief.id) ?? null;
+			editingBrief = false;
+		} finally {
+			savingEdit = false;
+		}
+	}
+
+	async function removeContent(id: string) {
+		const orgId = tenantState.activeOrg?.id;
+		if (!orgId) return;
+		await tenantApi.deleteContent(orgId, id);
+		if (selectedBrief?.id === id) selectedBrief = null;
+		await loadAll();
 	}
 
 	let projectId = $state('');
@@ -224,39 +269,142 @@
 							'-'} detik
 					</p>
 				</div>
-				<button
-					type="button"
-					onclick={() => (selectedBrief = null)}
-					class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-				>
-					✕
-				</button>
+				<div class="flex items-center gap-1.5">
+					<button
+						type="button"
+						onclick={() => (editingBrief = !editingBrief)}
+						class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+					>
+						{editingBrief ? 'Batal Edit' : 'Edit'}
+					</button>
+					<button
+						type="button"
+						onclick={() => removeContent(selectedBrief.id)}
+						class="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+					>
+						Hapus
+					</button>
+					<button
+						type="button"
+						onclick={() => (selectedBrief = null)}
+						class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+					>
+						✕
+					</button>
+				</div>
 			</div>
 
 			<div class="flex-1 space-y-5 overflow-y-auto p-6 text-sm">
-				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-					<div class="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-						<p class="text-[11px] font-semibold text-slate-400 uppercase">Target Audience</p>
-						<p class="mt-1 text-slate-800">{selectedBrief.targetAudience ?? '-'}</p>
+				{#if editingBrief}
+					<form
+						onsubmit={saveBriefEdit}
+						class="space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4"
+					>
+						<div>
+							<label class="mb-1 block text-xs font-semibold text-slate-700" for="edit-c-title">
+								Judul Konten
+							</label>
+							<input
+								id="edit-c-title"
+								type="text"
+								bind:value={editTitle}
+								required
+								class="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+							/>
+						</div>
+						<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+							<div>
+								<label class="mb-1 block text-xs font-semibold text-slate-700" for="edit-c-plat">
+									Platform
+								</label>
+								<select
+									id="edit-c-plat"
+									bind:value={editPlatform}
+									class="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+								>
+									{#each PLATFORMS as p}
+										<option value={p}>{p.toUpperCase()}</option>
+									{/each}
+								</select>
+							</div>
+							<div>
+								<label class="mb-1 block text-xs font-semibold text-slate-700" for="edit-c-cta">
+									CTA
+								</label>
+								<input
+									id="edit-c-cta"
+									type="text"
+									bind:value={editCta}
+									class="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+								/>
+							</div>
+						</div>
+						<div>
+							<label class="mb-1 block text-xs font-semibold text-slate-700" for="edit-c-aud">
+								Target Audience
+							</label>
+							<input
+								id="edit-c-aud"
+								type="text"
+								bind:value={editTargetAudience}
+								class="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+							/>
+						</div>
+						<div>
+							<label class="mb-1 block text-xs font-semibold text-slate-700" for="edit-c-script">
+								Script / Konsep
+							</label>
+							<textarea
+								id="edit-c-script"
+								rows="4"
+								bind:value={editScript}
+								class="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+							></textarea>
+						</div>
+						<div>
+							<label class="mb-1 block text-xs font-semibold text-slate-700" for="edit-c-sb">
+								Storyboard
+							</label>
+							<textarea
+								id="edit-c-sb"
+								rows="3"
+								bind:value={editStoryboard}
+								class="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+							></textarea>
+						</div>
+						<button
+							type="submit"
+							disabled={savingEdit}
+							class="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+						>
+							{savingEdit ? 'Menyimpan...' : 'Simpan Perubahan'}
+						</button>
+					</form>
+				{:else}
+					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<div class="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
+							<p class="text-[11px] font-semibold text-slate-400 uppercase">Target Audience</p>
+							<p class="mt-1 text-slate-800">{selectedBrief.targetAudience ?? '-'}</p>
+						</div>
+						<div class="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
+							<p class="text-[11px] font-semibold text-slate-400 uppercase">Call to Action (CTA)</p>
+							<p class="mt-1 text-slate-800">{selectedBrief.cta ?? '-'}</p>
+						</div>
 					</div>
-					<div class="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-						<p class="text-[11px] font-semibold text-slate-400 uppercase">Call to Action (CTA)</p>
-						<p class="mt-1 text-slate-800">{selectedBrief.cta ?? '-'}</p>
-					</div>
-				</div>
 
-				<div class="rounded-xl border border-slate-100 bg-slate-50 p-4">
-					<p class="text-[11px] font-semibold text-slate-400 uppercase">Script / Konsep</p>
-					<p class="mt-1.5 whitespace-pre-wrap text-slate-800">
-						{selectedBrief.script ?? 'Belum ada script.'}
-					</p>
-				</div>
-
-				{#if selectedBrief.storyboard}
 					<div class="rounded-xl border border-slate-100 bg-slate-50 p-4">
-						<p class="text-[11px] font-semibold text-slate-400 uppercase">Storyboard</p>
-						<p class="mt-1.5 whitespace-pre-wrap text-slate-800">{selectedBrief.storyboard}</p>
+						<p class="text-[11px] font-semibold text-slate-400 uppercase">Script / Konsep</p>
+						<p class="mt-1.5 whitespace-pre-wrap text-slate-800">
+							{selectedBrief.script ?? 'Belum ada script.'}
+						</p>
 					</div>
+
+					{#if selectedBrief.storyboard}
+						<div class="rounded-xl border border-slate-100 bg-slate-50 p-4">
+							<p class="text-[11px] font-semibold text-slate-400 uppercase">Storyboard</p>
+							<p class="mt-1.5 whitespace-pre-wrap text-slate-800">{selectedBrief.storyboard}</p>
+						</div>
+					{/if}
 				{/if}
 
 				<!-- Riwayat Perpindahan Stage -->

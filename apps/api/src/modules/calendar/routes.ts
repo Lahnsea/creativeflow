@@ -89,7 +89,7 @@ calendarRoute.patch('/:contentId/schedule', requirePermission('calendar:schedule
 })
 
 // GET /api/v1/orgs/:orgId/calendar/export — Simple CSV report export
-calendarRoute.get('/export', async (c) => {
+calendarRoute.get('/export', requirePermission('report:export'), async (c) => {
   const organizationId = c.get('organizationId')
   const rows = await db
     .select({

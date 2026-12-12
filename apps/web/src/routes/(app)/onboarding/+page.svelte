@@ -254,6 +254,7 @@
 						>
 							<option value="creator">Creator (Konsep & Script)</option>
 							<option value="editor">Editor (Video Editing & Upload)</option>
+							<option value="reviewer">Reviewer (QC & Approval)</option>
 							<option value="manager">Manager (Workflow & Review)</option>
 						</select>
 					</div>

@@ -9,14 +9,14 @@
 - **Multi-Tenant & Autentikasi (Better Auth):**
   - Registrasi, login, session management, dan rate limiting pada `/api/auth/*`.
   - Onboarding dua jalur: **Buat Perusahaan Baru (Owner)** atau **Ajukan Gabung ke Perusahaan (User)** dengan persetujuan Owner/Admin di menu Settings.
-  - Organization & Workspace Switcher serta RBAC granular 5 role (`owner`, `admin`, `manager`, `creator`, `editor`).
+  - Organization & Workspace Switcher serta RBAC granular 6 role (`owner`, `admin`, `manager`, `reviewer`, `creator`, `editor`), **Branding Perusahaan**, **Custom Workflow Stages**, dan **Audit Log**.
 - **Dashboard Analitik:** Ringkasan metrik real-time dari database, distribusi pipeline produksi, proporsi platform, deadline terdekat, dan aktivitas terbaru.
 - **Projects & Content Planner (Import Excel):**
-  - Manajemen proyek dengan pencarian, filter status, arsip, dan pagination.
+  - Manajemen proyek (pencarian, filter status, arsip, pagination, serta **Anggota Proyek**).
   - **Content Planner** dengan template Excel (`.xlsx`) dan import massal dari `.xlsx` / `.xls` / `.csv`.
-- **Content & Briefs:** Pengelolaan brief kreatif (platform, tipe konten, target audience, script, storyboard, durasi, CTA) lengkap dengan *Slide-Over Inspector* dan riwayat perpindahan stage.
+- **Content & Briefs:** Pengelolaan brief kreatif (buat, edit, hapus, platform, tipe konten, target audience, script, storyboard, durasi, CTA) lengkap dengan *Slide-Over Inspector* dan riwayat perpindahan stage.
 - **Tasks & Production Kanban (9 Tahap):**
-  - Penugasan multi-assignee, prioritas, dan deadline.
+  - Penugasan multi-assignee, prioritas, deadline, **Subtasks**, dan **Task Dependencies**.
   - Alur produksi terkontrol: `BRIEF` → `SCRIPTING` → `PRODUCTION` → `EDITING` → `IN_REVIEW` → `REVISION` → `APPROVED` → `SCHEDULED` → `PUBLISHED`.
 - **Media Versioning & QC Reviews:**
   - Setiap unggahan tersimpan sebagai versi terpisah (`v1`, `v2`, dst.) dengan dukungan **S3 SigV4 Presigned URL** (`PUT`/`GET`) maupun **Link Google Drive QC**.
@@ -32,7 +32,7 @@
 - **Backend:** Hono, Bun Runtime, Zod Validation, Better Auth
 - **Database:** PostgreSQL, Drizzle ORM, Drizzle Kit
 - **Testing:** Vitest, Playwright
-- **Infrastructure:** Docker Compose (PostgreSQL)
+- **Infrastructure:** Docker Compose (PostgreSQL, MinIO S3, API & Web)
 
 ---
 
@@ -43,12 +43,14 @@ creativeflow/
 ├── apps/
 │   ├── api/            # Hono REST API (/api/v1 & /api/auth)
 │   └── web/            # SvelteKit frontend
+├── docker/             # Dockerfile untuk API & Web
 ├── packages/
 │   ├── config/         # Typed app configuration
 │   ├── database/       # Drizzle ORM schema, client & migrations
 │   └── shared/         # Shared constants & TypeScript types
 ├── docs/
 │   └── ERD.md          # Mermaid Entity Relationship Diagram
+├── scripts/            # Backup & restore database PostgreSQL
 ├── tests/              # Vitest unit/API tests & Playwright E2E
 ├── docker-compose.yml
 └── .env.example
@@ -68,10 +70,11 @@ creativeflow/
    bun install
    ```
 
-3. **Jalankan PostgreSQL (misalnya via Docker):**
+3. **Jalankan PostgreSQL & MinIO S3 (via Docker):**
    ```powershell
    docker compose up -d
    ```
+   *(Opsional untuk menjalankan seluruh stack termasuk container API & Web: `docker compose --profile full up -d --build`)*
 
 4. **Terapkan migrasi database:**
    ```powershell
@@ -85,6 +88,22 @@ creativeflow/
    ```
    - Web App: `http://localhost:5173`
    - API Health: `http://localhost:3000/api/v1/health`
+   - MinIO Console: `http://localhost:9001` (`minioadmin` / `minioadmin`)
+
+---
+
+## Backup, Restore & Row-Level Security (RLS)
+
+```powershell
+# Terapkan policy PostgreSQL Row-Level Security (RLS)
+.\scripts\apply-rls.ps1
+
+# Backup PostgreSQL ke folder backups/
+.\scripts\backup-db.ps1
+
+# Restore PostgreSQL dari file backup
+.\scripts\restore-db.ps1 -BackupFile backups\creativeflow-YYYYMMDD-HHMMSS.sql
+```
 
 ---
 
