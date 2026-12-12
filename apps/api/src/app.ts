@@ -1,10 +1,14 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
-import { checkDatabaseConnection } from '@creativeflow/database'
+import { eq } from 'drizzle-orm'
+import { z } from 'zod'
+import { checkDatabaseConnection, db } from '@creativeflow/database'
+import { user as userTable } from '@creativeflow/database/schema'
 import type { HealthStatus } from '@creativeflow/shared'
 import { env } from './config/env'
 import { auth } from './lib/auth'
 import { fail, ok } from './lib/response'
+import { rateLimit } from './middleware/rateLimit'
 import { requireAuth, type AuthVariables } from './middleware/tenant'
 import calendarRoute from './modules/calendar/routes'
 import contentRoute from './modules/content/routes'
@@ -52,6 +56,9 @@ app.get('/', (c) => {
   })
 })
 
+// Rate limit sensitive auth endpoints (30 requests / minute per IP)
+app.use('/api/auth/*', rateLimit({ windowMs: 60_000, max: 30 }))
+
 // Better Auth routes
 app.on(['POST', 'GET'], '/api/auth/*', (c) => {
   return auth.handler(c.req.raw)
@@ -72,11 +79,58 @@ v1.get('/health', async (c) => {
   return ok(c, payload, dbConnected ? 200 : 503)
 })
 
-v1.get('/auth/me', requireAuth, (c) => {
+v1.get('/auth/me', requireAuth, async (c) => {
+  const sessionUser = c.get('user')
+  const [freshUser] = await db
+    .select({
+      id: userTable.id,
+      name: userTable.name,
+      email: userTable.email,
+      image: userTable.image,
+    })
+    .from(userTable)
+    .where(eq(userTable.id, sessionUser.id))
+    .limit(1)
+
   return ok(c, {
-    user: c.get('user'),
+    user: freshUser ?? sessionUser,
     session: c.get('session'),
   })
+})
+
+const updateProfileSchema = z.object({
+  name: z.string().min(2).max(100),
+  image: z.string().max(1_500_000).nullable().optional(),
+})
+
+v1.patch('/auth/me', requireAuth, async (c) => {
+  const sessionUser = c.get('user')
+  const body = await c.req.json()
+  const parsed = updateProfileSchema.safeParse(body)
+  if (!parsed.success) {
+    return fail(c, 'VALIDATION_ERROR', 'Data profil tidak valid.', 400, parsed.error.flatten())
+  }
+
+  const [updated] = await db
+    .update(userTable)
+    .set({
+      name: parsed.data.name.trim(),
+      ...(parsed.data.image !== undefined ? { image: parsed.data.image } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(userTable.id, sessionUser.id))
+    .returning({
+      id: userTable.id,
+      name: userTable.name,
+      email: userTable.email,
+      image: userTable.image,
+    })
+
+  if (!updated) {
+    return fail(c, 'NOT_FOUND', 'User tidak ditemukan.', 404)
+  }
+
+  return ok(c, updated)
 })
 
 v1.route('/organizations', orgsRoute)

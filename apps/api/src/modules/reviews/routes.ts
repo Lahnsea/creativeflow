@@ -51,6 +51,7 @@ reviewsRoute.get('/', async (c) => {
       mediaVersionId: reviews.mediaVersionId,
       versionNumber: mediaVersions.versionNumber,
       fileName: mediaVersions.fileName,
+      externalUrl: mediaVersions.externalUrl,
       decision: reviews.decision,
       summary: reviews.summary,
       decidedAt: reviews.decidedAt,
@@ -190,6 +191,16 @@ reviewsRoute.post('/:id/comments', async (c) => {
   const parsed = commentSchema.safeParse(body)
   if (!parsed.success) {
     return fail(c, 'VALIDATION_ERROR', 'Komentar tidak valid.', 400)
+  }
+
+  const [reviewRow] = await db
+    .select({ id: reviews.id })
+    .from(reviews)
+    .where(and(eq(reviews.id, reviewId), eq(reviews.organizationId, organizationId)))
+    .limit(1)
+
+  if (!reviewRow) {
+    return fail(c, 'NOT_FOUND', 'Review tidak ditemukan di organisasi ini.', 404)
   }
 
   const [created] = await db

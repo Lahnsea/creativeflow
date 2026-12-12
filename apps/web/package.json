@@ -18,7 +18,8 @@
 		"format": "prettier --write ."
 	},
 	"dependencies": {
-		"@creativeflow/shared": "workspace:*"
+		"@creativeflow/shared": "workspace:*",
+		"xlsx": "^0.18.5"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

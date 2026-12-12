@@ -96,6 +96,10 @@ projectsRoute.post('/', requirePermission('project:create'), async (c) => {
     })
     .returning()
 
+  if (!created) {
+    return fail(c, 'INTERNAL_ERROR', 'Gagal membuat proyek.', 500)
+  }
+
   await db.insert(auditLogs).values({
     organizationId,
     actorId: currentUser.id,

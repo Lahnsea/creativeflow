@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { db } from '@creativeflow/database'
 import { contentItems, mediaAssets, mediaVersions } from '@creativeflow/database/schema'
 import { fail, ok } from '../../lib/response'
+import { createPresignedS3Url } from '../../lib/s3'
 import {
   requireAuth,
   requireOrgMember,
@@ -27,6 +28,7 @@ const createVersionSchema = z.object({
   title: z.string().min(2).max(150),
   mediaType: z.enum(['video', 'image']).default('video'),
   storageKey: z.string().min(1),
+  externalUrl: z.string().url().nullable().optional(),
   fileName: z.string().min(1),
   mimeType: z.string().min(1),
   fileSizeBytes: z.number().int().nonnegative().default(0),
@@ -76,12 +78,45 @@ mediaRoute.post('/upload-url', requirePermission('media:upload'), async (c) => {
 
   const safeName = parsed.data.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')
   const storageKey = `orgs/${organizationId}/content/${parsed.data.contentItemId}/${Date.now()}-${safeName}`
-  const s3Endpoint = process.env.S3_ENDPOINT ?? 'http://localhost:9000'
-  const bucket = process.env.S3_BUCKET ?? 'creativeflow-media'
+  const expiresInSeconds = 900
+  const uploadUrl = createPresignedS3Url({
+    method: 'PUT',
+    storageKey,
+    expiresInSeconds,
+  })
 
   return ok(c, {
     storageKey,
-    uploadUrl: `${s3Endpoint}/${bucket}/${storageKey}`,
+    uploadUrl,
+    expiresInSeconds,
+  })
+})
+
+// GET /api/v1/orgs/:orgId/media/:versionId/download-url — Generate signed GET URL untuk file privat
+mediaRoute.get('/:versionId/download-url', async (c) => {
+  const organizationId = c.get('organizationId')
+  const versionId = c.req.param('versionId')
+
+  const [version] = await db
+    .select()
+    .from(mediaVersions)
+    .where(and(eq(mediaVersions.id, versionId), eq(mediaVersions.organizationId, organizationId)))
+    .limit(1)
+
+  if (!version) {
+    return fail(c, 'NOT_FOUND', 'Versi media tidak ditemukan.', 404)
+  }
+
+  const downloadUrl =
+    version.externalUrl ??
+    createPresignedS3Url({
+      method: 'GET',
+      storageKey: version.storageKey,
+      expiresInSeconds: 900,
+    })
+
+  return ok(c, {
+    downloadUrl,
     expiresInSeconds: 900,
   })
 })
@@ -96,8 +131,32 @@ mediaRoute.post('/', requirePermission('media:upload'), async (c) => {
     return fail(c, 'VALIDATION_ERROR', 'Data media tidak valid.', 400, parsed.error.flatten())
   }
 
+  const [content] = await db
+    .select({ id: contentItems.id })
+    .from(contentItems)
+    .where(
+      and(
+        eq(contentItems.id, parsed.data.contentItemId),
+        eq(contentItems.organizationId, organizationId)
+      )
+    )
+    .limit(1)
+
+  if (!content) {
+    return fail(c, 'NOT_FOUND', 'Konten tidak ditemukan di organisasi ini.', 404)
+  }
+
   let assetId = parsed.data.mediaAssetId
-  if (!assetId) {
+  if (assetId) {
+    const [existingAsset] = await db
+      .select({ id: mediaAssets.id })
+      .from(mediaAssets)
+      .where(and(eq(mediaAssets.id, assetId), eq(mediaAssets.organizationId, organizationId)))
+      .limit(1)
+    if (!existingAsset) {
+      return fail(c, 'NOT_FOUND', 'Aset media tidak ditemukan di organisasi ini.', 404)
+    }
+  } else {
     const [createdAsset] = await db
       .insert(mediaAssets)
       .values({
@@ -108,6 +167,9 @@ mediaRoute.post('/', requirePermission('media:upload'), async (c) => {
         createdBy: currentUser.id,
       })
       .returning()
+    if (!createdAsset) {
+      return fail(c, 'INTERNAL_ERROR', 'Gagal membuat aset media.', 500)
+    }
     assetId = createdAsset.id
   }
 
@@ -127,6 +189,7 @@ mediaRoute.post('/', requirePermission('media:upload'), async (c) => {
       mediaAssetId: assetId,
       versionNumber: nextVersion,
       storageKey: parsed.data.storageKey,
+      externalUrl: parsed.data.externalUrl ?? null,
       fileName: parsed.data.fileName,
       mimeType: parsed.data.mimeType,
       fileSizeBytes: parsed.data.fileSizeBytes,

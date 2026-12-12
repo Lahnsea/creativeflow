@@ -35,6 +35,7 @@ export const mediaVersions = pgTable(
       .references(() => mediaAssets.id, { onDelete: 'cascade' }),
     versionNumber: integer('version_number').notNull(),
     storageKey: text('storage_key').notNull(),
+    externalUrl: text('external_url'),
     fileName: text('file_name').notNull(),
     mimeType: text('mime_type').notNull(),
     fileSizeBytes: integer('file_size_bytes').default(0).notNull(),

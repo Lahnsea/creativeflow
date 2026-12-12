@@ -117,6 +117,10 @@ tasksRoute.post('/', requirePermission('task:create'), async (c) => {
     })
     .returning()
 
+  if (!created) {
+    return fail(c, 'INTERNAL_ERROR', 'Gagal membuat tugas.', 500)
+  }
+
   if (parsed.data.assigneeIds.length > 0) {
     await db.insert(taskAssignees).values(
       parsed.data.assigneeIds.map((userId) => ({

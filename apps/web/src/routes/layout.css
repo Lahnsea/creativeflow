@@ -2,65 +2,140 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 body {
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+
+/* Ensure native form controls (select, date picker, scrollbars) match dark mode */
+html.dark {
+	color-scheme: dark;
 }
 
 /* Softer, low-glare Dark Mode palette */
 .dark body {
-  background-color: #0b0f19;
-  color: #e2e8f0;
+	background-color: #0b0f19;
+	color: #e2e8f0;
 }
 
 .dark .bg-slate-50 {
-  background-color: #0b0f19 !important;
+	background-color: #0b0f19 !important;
 }
 
 .dark .bg-slate-100,
 .dark .bg-slate-100\/80,
 .dark .bg-slate-100\/70 {
-  background-color: #111827 !important;
+	background-color: #161f30 !important;
 }
 
 .dark .bg-white,
 .dark .bg-white\/90,
 .dark .bg-white\/60 {
-  background-color: #111827 !important;
+	background-color: #111827 !important;
+}
+
+/* Override light gradients (e.g. Dashboard header banner) in dark mode */
+.dark .bg-gradient-to-r.from-white {
+	background-image: linear-gradient(to right, #111827, #111827, rgba(30, 58, 138, 0.28)) !important;
+}
+
+/* Subtle dot pattern in dark mode */
+.dark .bg-\[radial-gradient\(\#e2e8f0_1px\,transparent_1px\)\] {
+	background-image: radial-gradient(#1e293b 1px, transparent 1px) !important;
 }
 
 .dark .border-slate-200,
 .dark .border-slate-100,
 .dark .border-slate-300 {
-  border-color: #1f2937 !important;
+	border-color: #1f2937 !important;
 }
 
 .dark .divide-slate-100 > :not(:last-child) {
-  border-color: #1f2937 !important;
+	border-color: #1f2937 !important;
 }
 
 .dark .text-slate-900,
 .dark .text-slate-800 {
-  color: #f1f5f9 !important;
+	color: #f1f5f9 !important;
 }
 
 .dark .text-slate-700,
 .dark .text-slate-600 {
-  color: #cbd5e1 !important;
+	color: #cbd5e1 !important;
 }
 
 .dark .text-slate-500,
 .dark .text-slate-400 {
-  color: #94a3b8 !important;
+	color: #94a3b8 !important;
 }
 
+/* Semantic badges & soft tinted surfaces in dark mode */
+.dark .bg-blue-50,
+.dark .bg-blue-50\/50 {
+	background-color: rgba(37, 99, 235, 0.16) !important;
+}
+.dark .text-blue-700,
+.dark .text-blue-600 {
+	color: #60a5fa !important;
+}
+.dark .border-blue-200,
+.dark .border-blue-100 {
+	border-color: rgba(59, 130, 246, 0.35) !important;
+}
+
+.dark .bg-emerald-50 {
+	background-color: rgba(16, 185, 129, 0.14) !important;
+}
+.dark .text-emerald-700,
+.dark .text-emerald-600 {
+	color: #34d399 !important;
+}
+.dark .border-emerald-200 {
+	border-color: rgba(16, 185, 129, 0.35) !important;
+}
+
+.dark .bg-amber-50 {
+	background-color: rgba(245, 158, 11, 0.14) !important;
+}
+.dark .text-amber-700,
+.dark .text-amber-600 {
+	color: #fbbf24 !important;
+}
+.dark .border-amber-200 {
+	border-color: rgba(245, 158, 11, 0.35) !important;
+}
+
+.dark .bg-rose-50 {
+	background-color: rgba(244, 63, 94, 0.14) !important;
+}
+.dark .text-rose-700,
+.dark .text-rose-600 {
+	color: #fb7185 !important;
+}
+.dark .border-rose-200 {
+	border-color: rgba(244, 63, 94, 0.35) !important;
+}
+
+/* Form inputs & selects */
 .dark input,
 .dark select,
 .dark textarea {
-  background-color: #1f2937 !important;
-  color: #f1f5f9 !important;
-  border-color: #374151 !important;
+	background-color: #1e293b !important;
+	color: #f1f5f9 !important;
+	border-color: #334155 !important;
 }
 
-.dark .hover\:bg-slate-50:hover {
-  background-color: #1f2937 !important;
+.dark input::placeholder,
+.dark textarea::placeholder {
+	color: #64748b !important;
+}
+
+/* Hover states */
+.dark .hover\:bg-slate-50:hover,
+.dark .hover\:bg-slate-100:hover {
+	background-color: #1e293b !important;
+}
+
+.dark .hover\:bg-blue-50\/50:hover,
+.dark .hover\:bg-blue-50:hover {
+	background-color: rgba(37, 99, 235, 0.22) !important;
 }

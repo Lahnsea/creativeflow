@@ -127,6 +127,10 @@ contentRoute.post('/', requirePermission('content:create'), async (c) => {
     })
     .returning()
 
+  if (!item) {
+    return fail(c, 'INTERNAL_ERROR', 'Gagal membuat konten.', 500)
+  }
+
   await db.insert(contentBriefs).values({
     organizationId,
     contentItemId: item.id,
@@ -149,6 +153,83 @@ contentRoute.post('/', requirePermission('content:create'), async (c) => {
   })
 
   return ok(c, item, 201)
+})
+
+const bulkContentSchema = z.object({
+  projectId: z.string().uuid(),
+  items: z.array(
+    createContentSchema.omit({ projectId: true }).extend({
+      scheduledAt: z.string().nullable().optional(),
+    })
+  ).min(1).max(100),
+})
+
+// POST /api/v1/orgs/:orgId/content/bulk — Import massal dari Content Planner / Excel
+contentRoute.post('/bulk', requirePermission('content:create'), async (c) => {
+  const organizationId = c.get('organizationId')
+  const currentUser = c.get('user')
+  const body = await c.req.json()
+  const parsed = bulkContentSchema.safeParse(body)
+  if (!parsed.success) {
+    return fail(c, 'VALIDATION_ERROR', 'Data import Excel tidak valid.', 400, parsed.error.flatten())
+  }
+
+  const [proj] = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(eq(projects.id, parsed.data.projectId), eq(projects.organizationId, organizationId)))
+    .limit(1)
+
+  if (!proj) {
+    return fail(c, 'NOT_FOUND', 'Proyek tidak ditemukan di organisasi ini.', 404)
+  }
+
+  const createdItems = []
+  for (const row of parsed.data.items) {
+    const [item] = await db
+      .insert(contentItems)
+      .values({
+        organizationId,
+        projectId: parsed.data.projectId,
+        title: row.title,
+        productName: row.productName ?? null,
+        platform: row.platform,
+        contentType: row.contentType,
+        stage: 'BRIEF',
+        deadline: row.deadline ? new Date(row.deadline) : null,
+        scheduledAt: row.scheduledAt ? new Date(row.scheduledAt) : null,
+        publicationStatus: row.scheduledAt ? 'scheduled' : 'unscheduled',
+        createdBy: currentUser.id,
+      })
+      .returning()
+
+    if (item) {
+      await db.insert(contentBriefs).values({
+        organizationId,
+        contentItemId: item.id,
+        targetAudience: row.targetAudience ?? null,
+        objective: row.objective ?? null,
+        script: row.script ?? null,
+        storyboard: row.storyboard ?? null,
+        visualReferences: row.visualReferences ?? null,
+        cta: row.cta ?? null,
+        videoDurationSec: row.videoDurationSec ?? null,
+      })
+
+      await db.insert(statusHistories).values({
+        organizationId,
+        contentItemId: item.id,
+        fromStage: null,
+        toStage: 'BRIEF',
+        changedBy: currentUser.id,
+        note: 'Diimpor dari Content Planner (Excel)',
+      })
+
+      createdItems.push(item)
+    }
+  }
+
+  return ok(c, { importedCount: createdItems.length, items: createdItems }, 201)
 })
 
 // PATCH /api/v1/orgs/:orgId/content/:id/stage

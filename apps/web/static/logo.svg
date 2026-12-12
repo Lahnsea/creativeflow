@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 76" fill="none">
+  <defs>
+    <clipPath id="cf-icon-clip">
+      <rect x="12" y="14" width="48" height="48" rx="11" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#cf-icon-clip)">
+    <rect x="12" y="14" width="48" height="48" fill="#2563EB" />
+    <rect x="12" y="14" width="16" height="16" fill="#0F172A" />
+    <path d="M52 14 H60 V22 C55 22 52 19 52 14 Z" fill="#0F172A" />
+    <path d="M28 30 H44 V38 C38 38 34 42 28 42 Z" fill="#0F172A" />
+    <rect x="12" y="46" width="16" height="16" fill="#0F172A" />
+    <rect x="44" y="46" width="16" height="16" fill="#0F172A" />
+    <line x1="12" y1="30" x2="60" y2="30" stroke="#FFFFFF" stroke-width="2.4" />
+    <line x1="12" y1="46" x2="60" y2="46" stroke="#FFFFFF" stroke-width="2.4" />
+    <path d="M28 14 V20 C28 26 22 30 16 30" stroke="#FFFFFF" stroke-width="2.4" />
+    <path d="M44 14 V18 C44 25 38 30 31 30" stroke="#FFFFFF" stroke-width="2.4" />
+    <path d="M28 46 C28 38 35 33 44 33 H60" stroke="#FFFFFF" stroke-width="2.4" />
+    <line x1="28" y1="46" x2="28" y2="62" stroke="#FFFFFF" stroke-width="2.4" />
+    <path d="M44 62 V54 C44 49 49 46 55 46" stroke="#FFFFFF" stroke-width="2.4" />
+  </g>
+  <text x="74" y="48" font-family="'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif" font-size="30" letter-spacing="-0.8" fill="#0F172A">
+    <tspan font-weight="700">Creative</tspan><tspan font-weight="400">Flow</tspan>
+  </text>
+</svg>

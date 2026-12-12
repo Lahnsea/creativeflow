@@ -12,9 +12,12 @@
     "check:web": "bun --filter web check",
     "db:generate": "bun --filter @creativeflow/database db:generate",
     "db:migrate": "bun --filter @creativeflow/database db:migrate",
-    "db:push": "bun --filter @creativeflow/database db:push"
+    "db:push": "bun --filter @creativeflow/database db:push",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "vitest": "^5.1.2"
   }
 }
